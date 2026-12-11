@@ -37,6 +37,8 @@ a release build against the existing renderer with its native kernels enabled.
 
 ```sh
 cargo build --release --locked
-fibrous_tools=$(nix build --no-link --print-out-paths path:../fibrous.nvim#typeset-tools)
-"$fibrous_tools/bin/fibrous-typeset-python3" tests/reference.py --fibrous ../fibrous.nvim
+reference=github:mbrea-c/fibrous.nvim/6a8123a98bd999b3a43790158ada1211c5403a12
+fibrous_source=$(nix flake metadata --json "$reference" | jq -r .path)
+fibrous_tools=$(nix build --no-link --print-out-paths "$reference#typeset-tools")
+"$fibrous_tools/bin/fibrous-typeset-python3" tests/reference.py --fibrous "$fibrous_source"
 ```
