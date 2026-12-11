@@ -1,0 +1,26 @@
+[package]
+name = "inkgrain"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Render PDFs and SVGs as ink on paper"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hayro = "0.10"
+libm = "0.2"
+png = "0.18"
+rayon = "1"
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+svgtypes = "0.16"
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
