@@ -4,6 +4,16 @@ Render a PDF or SVG as ink on paper. Inkgrain simulates a physical print head,
 ink bleed along fibres, uneven ink pickup, creases and coffee rings. All visible
 marks on the source page, including images and rules, go through the same process.
 
+| Original page | Printed with Inkgrain |
+| :---: | :---: |
+| ![Original survey page with a chart and ruled table](docs/images/original.webp) | ![The same page with paper grain, a crease, and a coffee ring](docs/images/inkgrain-print.webp) |
+
+Both renders use the same A5 page at 216 output DPI. Inkgrain uses its
+default 240 DPI print head. In the detail below, the coffee ring crosses
+the table rules and text.
+
+![Close-up of the same table before and after Inkgrain](docs/images/print-detail.webp)
+
 ```sh
 nix run github:mbrea-c/inkgrain -- manuscript.pdf -o printed.pdf
 nix run github:mbrea-c/inkgrain -- manuscript.pdf --png-dir pages --output-dpi 300 --printer-dpi 120
