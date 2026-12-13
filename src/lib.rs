@@ -186,8 +186,23 @@ impl Renderer {
         sheet: Sheet<'_>,
         mut output: impl FnMut(&[Rgb]) -> Result<()>,
     ) -> Result<()> {
-        let height = sheet.size.at_width(sheet.width)?;
-        let height = sheet.height.unwrap_or(height);
+        let height = sheet.height.unwrap_or(sheet.size.at_width(sheet.width)?);
+        self.render_rows(source, sheet, 0..height, &mut output)
+    }
+
+    /// Paint a slice in absolute sheet coordinates, retaining the physical edges and ink halo.
+    pub fn render_rows(
+        &self,
+        source: &dyn InkSource,
+        sheet: Sheet<'_>,
+        range: std::ops::Range<usize>,
+        mut output: impl FnMut(&[Rgb]) -> Result<()>,
+    ) -> Result<()> {
+        let height = sheet.height.unwrap_or(sheet.size.at_width(sheet.width)?);
+        ensure!(
+            range.start < range.end && range.end <= height,
+            "invalid sheet range"
+        );
         ensure!(
             (1..=MAX_RASTER_HEIGHT).contains(&height),
             "invalid output height"
@@ -202,13 +217,13 @@ impl Renderer {
             .pool
             .current_num_threads()
             .min((WORKING_MEMORY / estimate).max(1));
-        let mut first = 0;
-        while first < height {
-            let end = (first + BAND_ROWS * workers).min(height);
+        let mut first = range.start;
+        while first < range.end {
+            let end = (first + BAND_ROWS * workers).min(range.end);
             let origins: Vec<_> = (first..end).step_by(BAND_ROWS).collect();
             let paint = |origin: usize| {
                 let y = origin as isize - halo as isize;
-                let rows = (height - origin).min(BAND_ROWS) + 2 * halo;
+                let rows = (end - origin).min(BAND_ROWS) + 2 * halo;
                 let pigment = press.deposit(source, y, rows)?;
                 Ok(surface.paint(&pigment, y, halo))
             };

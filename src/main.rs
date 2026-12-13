@@ -1,6 +1,7 @@
 mod input;
 mod output;
 mod preview;
+mod viewer;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -19,6 +20,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open a PDF and serve requested page images over newline-delimited JSON.
+    View { input: PathBuf, directory: PathBuf },
     /// Paint a directory of Typst sheets using the Fibrous painter protocol.
     Paint {
         directory: PathBuf,
@@ -175,6 +178,7 @@ fn export(opts: Export) -> Result<()> {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::View { input, directory }) => viewer::run(&input, &directory),
         Some(Command::Paint { directory, workers }) => preview::run(&directory, workers),
         None => export(cli.export),
     }

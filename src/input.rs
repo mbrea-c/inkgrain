@@ -7,66 +7,111 @@ use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, Tar
 use hayro::{RenderCache, RenderSettings};
 use inkgrain::{Bitmap, PageSize, printer_width};
 
-pub fn pdf(
-    bytes: Vec<u8>,
-    printer_dpi: u32,
-    mut consume: impl FnMut(usize, PageSize, &Bitmap) -> Result<()>,
-) -> Result<()> {
+use hayro::hayro_syntax::page::Page;
+
+pub fn open(bytes: Vec<u8>) -> Result<Pdf> {
     let pdf = Pdf::new(bytes).map_err(|err| anyhow!("could not open PDF: {err:?}"))?;
     ensure!(!pdf.pages().is_empty(), "PDF has no pages");
-    let cache = RenderCache::new();
-    let interpreter = InterpreterSettings::default();
-    let renderer = RenderSettings::default();
-    let mut context = RenderContext::new(0, 0);
-    let mut pixmap = Pixmap::new(0, 0);
-    let mut resources = Resources::default();
-    for (index, page) in pdf.pages().iter().enumerate() {
-        let (width_pt, height_pt) = page.render_dimensions();
-        let size = PageSize {
-            width_pt: width_pt.into(),
-            height_pt: height_pt.into(),
-        };
-        let width = printer_width(size, printer_dpi)?;
-        let scale = width as f64 / size.width_pt;
-        let height = (scale * size.height_pt).ceil();
+    Ok(pdf)
+}
+
+pub fn size(page: &Page<'_>) -> PageSize {
+    let (width, height) = page.render_dimensions();
+    PageSize {
+        width_pt: width.into(),
+        height_pt: height.into(),
+    }
+}
+
+pub fn transform(page: &Page<'_>, width: usize, top: usize) -> Affine {
+    Affine::translate((0., -(top as f64)))
+        * Affine::scale(width as f64 / size(page).width_pt)
+        * page.initial_transform(true).to_kurbo()
+}
+
+pub struct Raster<'a> {
+    cache: RenderCache<'a>,
+    context: RenderContext,
+    pixmap: Pixmap,
+    resources: Resources,
+}
+
+impl<'a> Raster<'a> {
+    pub fn new() -> Self {
+        Self {
+            cache: RenderCache::new(),
+            context: RenderContext::new(0, 0),
+            pixmap: Pixmap::new(0, 0),
+            resources: Resources::default(),
+        }
+    }
+
+    pub fn rgb(
+        &mut self,
+        page: &'a Page<'a>,
+        width: usize,
+        top: usize,
+        height: usize,
+    ) -> Result<Vec<inkgrain::Rgb>> {
         ensure!(
-            height <= f64::from(u16::MAX) && height * width as f64 <= 32_000_000.0,
-            "page {} is too large at {printer_dpi} printer DPI",
-            index + 1
+            width > 0
+                && height > 0
+                && width <= u16::MAX as usize
+                && height <= u16::MAX as usize
+                && width * height <= 32_000_000,
+            "PDF raster exceeds the pixel limit"
         );
-        context.reset_and_resize(width as u16, height as u16);
-        pixmap.resize(context.width(), context.height());
-        let transform = Affine::scale(scale) * page.initial_transform(true).to_kurbo();
+        self.context.reset_and_resize(width as u16, height as u16);
+        self.pixmap
+            .resize(self.context.width(), self.context.height());
+        let transform = transform(page, width, top);
         hayro::render_into(
             page,
-            &cache,
-            &interpreter,
-            &renderer,
-            &mut context,
+            &self.cache,
+            &InterpreterSettings::default(),
+            &RenderSettings::default(),
+            &mut self.context,
             transform,
         );
-        context.flush();
-        context.render_with(
-            &mut pixmap,
-            &mut resources,
+        self.context.flush();
+        self.context.render_with(
+            &mut self.pixmap,
+            &mut self.resources,
             RasterizerSettings {
                 target_init: TargetInit::Clear(WHITE),
                 ..Default::default()
             },
         );
-        let pixels = pixmap
+
+        Ok(self
+            .pixmap
             .data_as_u8_slice()
             .chunks_exact(4)
-            .map(|p| {
-                [
-                    p[3].saturating_sub(p[0]),
-                    p[3].saturating_sub(p[1]),
-                    p[3].saturating_sub(p[2]),
-                ]
-            })
-            .collect();
-        let bitmap = Bitmap::new(width, pixels)?;
-        consume(index, size, &bitmap)?;
+            .map(|p| [p[0], p[1], p[2]])
+            .collect())
+    }
+
+    pub fn ink(&mut self, page: &'a Page<'a>, dpi: u32) -> Result<Bitmap> {
+        let size = size(page);
+        let width = printer_width(size, dpi)?;
+        let rows = (size.height_pt * width as f64 / size.width_pt).ceil() as usize;
+        let mut pixels = self.rgb(page, width, 0, rows)?;
+        for pixel in &mut pixels {
+            *pixel = pixel.map(|v| 255 - v);
+        }
+        Bitmap::new(width, pixels)
+    }
+}
+
+pub fn pdf(
+    bytes: Vec<u8>,
+    printer_dpi: u32,
+    mut consume: impl FnMut(usize, PageSize, &Bitmap) -> Result<()>,
+) -> Result<()> {
+    let pdf = open(bytes)?;
+    let mut raster = Raster::new();
+    for (index, page) in pdf.pages().iter().enumerate() {
+        consume(index, size(page), &raster.ink(page, printer_dpi)?)?;
     }
     Ok(())
 }

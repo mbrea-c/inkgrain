@@ -29,6 +29,7 @@ struct Config {
     background: String,
     #[serde(default)]
     effects: Option<Effects>,
+    editor: Option<crate::viewer::Editor>,
     #[serde(default)]
     seed: String,
     previous: Option<PathBuf>,
@@ -378,7 +379,10 @@ pub fn run(directory: &Path, workers: Option<usize>) -> Result<()> {
                     page.pixels
                 };
                 let path = directory.join(format!("page-{}.png", first + tile));
-                let pixels = svg.rgb(config.width, top, height, background)?;
+                let mut pixels = svg.rgb(config.width, top, height, background)?;
+                if let Some(editor) = &config.editor {
+                    editor.recolor(&mut pixels, &[]);
+                }
                 crate::output::png(&path, config.width, height, |stream| {
                     Ok(stream.write_all(pixels.as_flattened())?)
                 })?;

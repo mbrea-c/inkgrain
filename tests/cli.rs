@@ -230,3 +230,53 @@ fn exports_cropped_rotated_and_fractional_pdf_pages() {
     );
     assert!(!png(&images.join("page-2.png")).is_empty());
 }
+
+#[test]
+fn serves_only_requested_pdf_bands_and_survives_bad_requests() {
+    use std::io::{BufRead, BufReader};
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("ink.svg");
+    fs::write(&source, FIXTURE).unwrap();
+    let pdf = temp.path().join("sample.pdf");
+    run(&[path(&source), "-o", path(&pdf), "--output-dpi", "96"]);
+    let mut child = Command::new(BIN)
+        .args(["view", path(&pdf), path(temp.path())])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut read = || serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap();
+    let meta = read();
+    assert_eq!(meta["pages"][0], json!([120.0, 144.0]));
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
+    fs::remove_file(&pdf).unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, "{}", json!({"page": 2, "width": 100})).unwrap();
+    assert!(read()["error"].is_string());
+    let mut request = |mut opts: Value| {
+        opts["page"] = json!(1);
+        opts["width"] = json!(100);
+        writeln!(input, "{opts}").unwrap();
+        let reply = read();
+        png(&temp.path().join(reply["file"].as_str().unwrap()))
+    };
+    let original = request(json!({}));
+    assert_eq!(original.len(), 100 * 120 * 3);
+    let palette = json!({"fg":[220,220,220],"bg":[25,25,25]});
+    let mut editor = json!({"editor":palette});
+    assert_ne!(request(editor.clone()), original);
+    editor["editor"]["preserve_images"] = json!(true);
+    assert_eq!(request(editor), original);
+    for style in [json!({}), json!({"effects":{}})] {
+        let all = request(style.clone());
+        let mut a = style.clone();
+        a["height"] = json!(50);
+        let mut b = style;
+        b["top"] = json!(50);
+        b["height"] = json!(70);
+        assert_eq!([request(a), request(b)].concat(), all);
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

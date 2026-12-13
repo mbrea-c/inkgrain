@@ -41,6 +41,21 @@ slicing, link hitboxes, and stable material origin. Previous unchanged fixed
 pages are reused when supplied through `previous`. The Rust API paints bands
 from any source that implements `InkSource`.
 
+For an interactive PDF reader, run `inkgrain view INPUT.pdf DIRECTORY` with
+an existing private output directory. The process keeps the PDF open and
+first writes `{"pages":[[width,height],...]}` with page sizes in points.
+Send one JSON request per line on standard input, for example
+`{"page":2,"width":1200,"top":300,"height":600}`. Pages start at one.
+`width` sets the raster width in pixels. Omit both `top` and `height` to
+request the entire page. The response contains a PNG filename relative to
+the directory in `file`, or a diagnostic in `error`. The caller removes each
+PNG after use. Close standard input to stop the worker.
+
+The default is the original page. Add an `effects` object for Paper or
+`"editor":{"fg":[235,219,178],"bg":[40,40,40],"preserve_images":true}` for
+editor colors. Image preservation uses the area of embedded raster images,
+so overlapping content can also retain its original colors.
+
 `cargo test --locked` exercises PDF export, alternate printer DPI, terminal tile
 joins, and fixed-page reuse. Use Fibrous's packaged Python interpreter to compare
 a release build against the existing renderer with its native kernels enabled.
